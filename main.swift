@@ -36,6 +36,8 @@ func source(_ id: String) -> TISInputSource {
     return first
 }
 let abc = source(abcID), korean = source(koreanID)
+// Idle background daemons get App Nap / timer throttling; a switch is user-facing input.
+let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "input source switch")
 func currentID() -> String {
     let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
     return Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(current, kTISPropertyInputSourceID)).takeUnretainedValue() as String
@@ -55,6 +57,9 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     }
     return nil
 }
+
+// First TIS lookup in a process cost 57ms in measurement; pay it at launch, not on the first switch.
+_ = currentID()
 
 let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
 guard let created = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
