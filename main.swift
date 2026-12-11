@@ -1,9 +1,9 @@
 // Minimal local take on codingnoye/gksdud (MIT): Right Command -> F19, switch input source on key down.
 import ApplicationServices
+import Carbon
 import Foundation
 
 let f19KeyCode: Int64 = 80
-let marker: Int64 = 0x676B_7364 // "gksd": tags our own synthesized pulses
 var tap: CFMachPort?
 setvbuf(stdout, nil, _IOLBF, 0) // launchd log is a file; flush per line
 
@@ -26,8 +26,21 @@ if !AXIsProcessTrustedWithOptions(prompt) {
     while !AXIsProcessTrusted() { sleep(1) }
 }
 
-// Swallow the physical F19 press/release and post a complete down+up pulse at press time,
-// so the system "previous input source" shortcut fires immediately instead of on release.
+// Swallow F19 and toggle ABC <-> Korean directly via TIS on key down (no system hotkey round-trip).
+let abcID = "com.apple.keylayout.ABC"
+let koreanID = "com.apple.inputmethod.Korean.2SetKorean"
+func source(_ id: String) -> TISInputSource {
+    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
+          let first = list.first else { fatalError("input source \(id) not enabled") }
+    return first
+}
+let abc = source(abcID), korean = source(koreanID)
+func currentID() -> String {
+    let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+    return Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(current, kTISPropertyInputSourceID)).takeUnretainedValue() as String
+}
+
 let callback: CGEventTapCallBack = { _, type, event, _ in
     if type == .tapDisabledByTimeout {
         CGEvent.tapEnable(tap: tap!, enable: true)
@@ -36,18 +49,9 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     if type == .tapDisabledByUserInput {
         return Unmanaged.passUnretained(event)
     }
-    guard event.getIntegerValueField(.keyboardEventKeycode) == f19KeyCode,
-          event.getIntegerValueField(.eventSourceUserData) != marker else { return Unmanaged.passUnretained(event) }
-    if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
-       let down = event.copy(), let up = event.copy() {
-        up.type = .keyUp
-        for pulse in [down, up] {
-            pulse.flags = event.flags.intersection([.maskSecondaryFn, .maskNumericPad])
-            pulse.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
-            pulse.setIntegerValueField(.eventSourceUserData, value: marker)
-        }
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+    guard event.getIntegerValueField(.keyboardEventKeycode) == f19KeyCode else { return Unmanaged.passUnretained(event) }
+    if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+        TISSelectInputSource(currentID() == koreanID ? abc : korean)
     }
     return nil
 }
