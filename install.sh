@@ -19,7 +19,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <key>LSUIElement</key><true/>
 </dict></plist>
 EOF
-codesign --force --sign - "$APP"
+# Stable identity keeps the Accessibility grant valid across rebuilds (ad-hoc cdhash changes every build).
+codesign --force --sign "SpaceDrag Local Signing" "$APP"
 
 # Back up the original shortcut once, then bind it to F19 (keycode 80, Fn mask as macOS stores F-keys).
 [ -f "$ROOT/backup/hotkey60.xml" ] || plutil -extract AppleSymbolicHotKeys.60 xml1 -o "$ROOT/backup/hotkey60.xml" \
